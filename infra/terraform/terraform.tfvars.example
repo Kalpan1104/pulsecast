@@ -1,0 +1,6 @@
+# Copy to terraform.tfvars (git-ignored).
+# github_repo must match exactly; get it with:  gh repo view --json nameWithOwner -q .nameWithOwner
+project_id  = "your-gcp-project-id"
+region      = "us-east1"
+github_repo = "your-github-username/your-repo-name"
+alert_email = "you@example.com"

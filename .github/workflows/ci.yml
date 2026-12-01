@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt && pip install --no-deps -e .
+      - name: Lint
+        run: ruff check src tests
+      - name: Tests
+        run: pytest
+      - name: Train + backtest gate (fails the PR if the model would not be releasable)
+        run: python -m pulsecast.train
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - name: Format (advisory)
+        run: terraform fmt -check -diff || echo "::warning::Run 'terraform fmt' in infra/terraform"
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (trains and runs the backtest gate inside the build)
+        run: docker build -t pulsecast:ci .
+      - name: Run the daily pipeline in the container (local tables)
+        run: |
+          docker run --rm pulsecast:ci sh -c \
+            "python -m pulsecast.pipeline --days 14 --inject-bad > /dev/null && python -m pulsecast.pipeline --days 3"

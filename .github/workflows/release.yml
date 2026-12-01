@@ -1,0 +1,78 @@
+name: Release
+
+# Builds a new image (training + backtest gate run inside the build) and points the daily Cloud Run Job at it.
+#  * on every change to the code on main
+#  * every Monday: weekly retraining with all actuals collected so far
+#  * on demand from the Actions tab
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "Dockerfile", "requirements.txt"]
+  schedule:
+    - cron: "0 10 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: vars.WIF_PROVIDER != ''
+    runs-on: ubuntu-latest
+    env:
+      REGION: ${{ vars.GCP_REGION }}
+      JOB: ${{ vars.JOB_NAME }}
+      IMAGE: ${{ vars.IMAGE_REPO }}/pulsecast:${{ github.sha }}-${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt && pip install --no-deps -e .
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Export actuals collected so far (training data for this release)
+        env:
+          ACTUALS_TABLE: bigquery:${{ vars.ACTUALS_TABLE }}
+        run: python -m pulsecast.export --out data/actuals.csv
+
+      - name: Build (fails here if the backtest gate fails)
+        run: |
+          docker build -t "$IMAGE" --build-arg MODEL_VERSION="${GITHUB_SHA::7}-${GITHUB_RUN_NUMBER}" \
+            --build-arg GIT_SHA="$GITHUB_SHA" .
+
+      - name: Backtest report -> run summary
+        run: |
+          id=$(docker create "$IMAGE")
+          docker cp "$id:/app/artifacts" release-artifacts
+          docker rm "$id"
+          cat release-artifacts/backtest_report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push and update the daily job
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker push "$IMAGE"
+          gcloud run jobs update "$JOB" --region="$REGION" --image="$IMAGE" --quiet
+
+      - name: Smoke run (forecast + evaluate only, no new data)
+        run: |
+          gcloud run jobs execute "$JOB" --region="$REGION" --update-env-vars=SIMULATE_DAYS=0 --wait
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          gcloud storage cat "gs://${{ vars.BUCKET }}/reports/daily/latest.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-${{ github.run_number }}
+          path: release-artifacts/
+          retention-days: 30

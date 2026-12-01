@@ -1,0 +1,8 @@
+# Ranges (not exact pins) so local installs work on Python 3.12-3.14.
+# The model is trained inside the Docker image, so training and forecasting always share one environment.
+numpy>=1.26
+pandas>=2.2
+scikit-learn>=1.5
+joblib>=1.4
+google-cloud-bigquery>=3.20,<4
+google-cloud-storage>=2.16,<4

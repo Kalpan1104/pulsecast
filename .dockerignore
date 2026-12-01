@@ -1,0 +1,9 @@
+*
+!requirements.txt
+!pyproject.toml
+!src/
+!data/
+data/*
+!data/actuals.csv
+!data/.gitkeep
+**/__pycache__
