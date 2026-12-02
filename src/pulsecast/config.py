@@ -11,7 +11,7 @@ QUANTILES = (0.1, 0.5, 0.9)        # 80% prediction interval + median
 
 # ---- release gate (rolling-origin backtest) ----
 BACKTEST_ORIGINS = 8               # weekly forecast origins in the most recent weeks
-MIN_IMPROVEMENT = 0.05             # must beat the best naive baseline's error (MAE) by 5%
+MIN_IMPROVEMENT = 0.1             # must beat the best naive baseline's error (MAE) by 5%
 COVERAGE_RANGE = (0.65, 0.95)      # share of actuals inside the 80% interval
 MAX_HOSPITAL_MAPE = 0.15           # no hospital forecast may be worse than this
 
